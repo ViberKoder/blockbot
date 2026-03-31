@@ -1,7 +1,8 @@
 """
-Telegram bot: April 1 "blocked" prank via inline mode + onboarding flow.
+Telegram bot: April 1 "BLOCKED" prank — inline mode + onboarding flow.
 Run: python bot.py
-Env: BOT_TOKEN, BOT_USERNAME (without @), CHANNEL_USERNAME (without @)
+Env: BOT_TOKEN. Optional: BOT_USERNAME (without @); if omitted, taken from Telegram.
+CHANNEL_USERNAME (optional, default blocked_community).
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-BOT_USERNAME = os.environ["BOT_USERNAME"].lstrip("@")
 CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "blocked_community").lstrip("@")
 CHANNEL_URL = f"https://t.me/{CHANNEL_USERNAME}"
 
@@ -162,11 +162,17 @@ async def main() -> None:
         token=BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    env_username = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+    me = await bot.get_me()
+    bot_username = env_username or (me.username or "")
+    if not bot_username:
+        raise RuntimeError("Could not resolve bot username (set BOT_USERNAME or fix token)")
+
     dp = Dispatcher(storage=MemoryStorage())
 
     @dp.inline_query()
     async def inline_any(iq: InlineQuery) -> None:
-        url = f"https://t.me/{BOT_USERNAME}?start=unblock"
+        url = f"https://t.me/{bot_username}?start=unblock"
         article = InlineQueryResultArticle(
             id=str(uuid.uuid4()),
             title="You are BLOCKED",
@@ -248,7 +254,7 @@ async def main() -> None:
             "Last task: spread this bot. Open any chat, type <code>@{u}</code> "
             "and pick <b>You are BLOCKED</b>, then send it so someone gets the "
             "prank. (You can use the button below to open inline mode.)".format(
-                u=BOT_USERNAME
+                u=bot_username
             ),
             reply_markup=kb_share(),
         )
@@ -264,7 +270,7 @@ async def main() -> None:
     async def cmd_help(message: Message) -> None:
         await message.answer(
             "Inline: type <code>@{u}</code> in any chat and send the BLOCKED card.".format(
-                u=BOT_USERNAME
+                u=bot_username
             )
         )
 
