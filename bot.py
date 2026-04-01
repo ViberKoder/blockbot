@@ -38,23 +38,30 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "blocked_community").lstrip("@")
 CHANNEL_URL = f"https://t.me/{CHANNEL_USERNAME}"
 
+# Custom emoji in message bodies (HTML).
+CE_CROSS = '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji>'
+CE_DOG = '<tg-emoji emoji-id="5364052602357044385">🐶</tg-emoji>'
+# Button icons (Telegram: icon before label; needs Premium bot owner or Fragment rules).
+CE_BTN_STRONG = "5471883477219549006"
+CE_BTN_PRAY = "5472189549473963781"
+
 BLOCKED_INLINE_TEXT = (
-    "❌You ARE BLOCKED❌\n\n"
+    f"{CE_CROSS}You ARE BLOCKED{CE_CROSS}\n\n"
     "As of today, you are blocked, for some reason. But you can unblock!"
 )
 
 INTRO_TEXT = (
-    "You have been blocked.❌\n\n"
+    f"You have been blocked.{CE_CROSS}\n\n"
     "For ignoring the Digital Resistance movement. You have almost lost your "
     "digital freedom online. But you can still fix everything if you complete "
-    "our assignment.🐶\n\n"
+    f"our assignment.{CE_DOG}\n\n"
     "Are you ready?"
 )
 
 FINAL_TEXT = (
     "Today, April 1st, is April Fool's Day, the day of laughter. We're far from "
     "laughing. On this day, there is an attempt on Internet freedom again. "
-    "And we must defend it more than ever.🐶"
+    f"And we must defend it more than ever.{CE_DOG}"
 )
 
 
@@ -70,7 +77,13 @@ class Flow(StatesGroup):
 def kb_intro() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="IM READY💪", callback_data="ready")]
+            [
+                InlineKeyboardButton(
+                    text="IM READY",
+                    callback_data="ready",
+                    icon_custom_emoji_id=CE_BTN_STRONG,
+                )
+            ]
         ]
     )
 
@@ -123,7 +136,7 @@ def kb_share() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
-                    text="Done — I pranked someone 😈",
+                    text="Done — I pranked someone",
                     callback_data="share_done",
                 )
             ],
@@ -179,10 +192,17 @@ async def main() -> None:
             description="Prank a friend",
             input_message_content=InputTextMessageContent(
                 message_text=BLOCKED_INLINE_TEXT,
+                parse_mode=ParseMode.HTML,
             ),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [InlineKeyboardButton(text="UNBLOCK ME🙏", url=url)]
+                    [
+                        InlineKeyboardButton(
+                            text="UNBLOCK ME",
+                            url=url,
+                            icon_custom_emoji_id=CE_BTN_PRAY,
+                        )
+                    ]
                 ]
             ),
         )
