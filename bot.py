@@ -16,7 +16,7 @@ from threading import Thread
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
+from aiogram.enums import MessageEntityType, ParseMode
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -29,6 +29,7 @@ from aiogram.types import (
     InlineQueryResultArticle,
     InputTextMessageContent,
     Message,
+    MessageEntity,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -38,30 +39,69 @@ BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "blocked_community").lstrip("@")
 CHANNEL_URL = f"https://t.me/{CHANNEL_USERNAME}"
 
-# Custom emoji in message bodies (HTML).
-CE_CROSS = '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji>'
-CE_DOG = '<tg-emoji emoji-id="5364052602357044385">🐶</tg-emoji>'
-# Button icons (Telegram: icon before label; needs Premium bot owner or Fragment rules).
-CE_BTN_STRONG = "5471883477219549006"
-CE_BTN_PRAY = "5472189549473963781"
+# Custom emoji document IDs (MessageEntity custom_emoji). Telegram shows them only if the
+# bot may use custom emoji (Premium on the *human* bot owner, or Fragment rules).
+EID_CROSS = "5465665476971471368"
+EID_DOG = "5364052602357044385"
 
-BLOCKED_INLINE_TEXT = (
-    f"{CE_CROSS}You ARE BLOCKED{CE_CROSS}\n\n"
-    "As of today, you are blocked, for some reason. But you can unblock!"
+
+def _utf16_len(s: str) -> int:
+    """Length in UTF-16 code units (Telegram entity offsets)."""
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _build_text_with_custom_emoji(
+    *parts: tuple[str, str | None],
+) -> tuple[str, list[MessageEntity]]:
+    """Plain segments (None id) or (single-char fallback, custom_emoji_id)."""
+    text = ""
+    entities: list[MessageEntity] = []
+    for chunk, custom_id in parts:
+        if custom_id is None:
+            text += chunk
+            continue
+        off = _utf16_len(text)
+        text += chunk
+        ln = _utf16_len(chunk)
+        entities.append(
+            MessageEntity(
+                type=MessageEntityType.CUSTOM_EMOJI,
+                offset=off,
+                length=ln,
+                custom_emoji_id=custom_id,
+            )
+        )
+    return text, entities
+
+
+BLOCKED_INLINE_TEXT, BLOCKED_INLINE_ENTITIES = _build_text_with_custom_emoji(
+    ("❌", EID_CROSS),
+    ("You ARE BLOCKED", None),
+    ("❌", EID_CROSS),
+    ("\n\nAs of today, you are blocked, for some reason. But you can unblock!", None),
 )
 
-INTRO_TEXT = (
-    f"You have been blocked.{CE_CROSS}\n\n"
-    "For ignoring the Digital Resistance movement. You have almost lost your "
-    "digital freedom online. But you can still fix everything if you complete "
-    f"our assignment.{CE_DOG}\n\n"
-    "Are you ready?"
+INTRO_TEXT, INTRO_ENTITIES = _build_text_with_custom_emoji(
+    ("You have been blocked.", None),
+    ("❌", EID_CROSS),
+    (
+        "\n\nFor ignoring the Digital Resistance movement. You have almost lost your "
+        "digital freedom online. But you can still fix everything if you complete "
+        "our assignment.",
+        None,
+    ),
+    ("🐶", EID_DOG),
+    ("\n\nAre you ready?", None),
 )
 
-FINAL_TEXT = (
-    "Today, April 1st, is April Fool's Day, the day of laughter. We're far from "
-    "laughing. On this day, there is an attempt on Internet freedom again. "
-    f"And we must defend it more than ever.{CE_DOG}"
+FINAL_TEXT, FINAL_ENTITIES = _build_text_with_custom_emoji(
+    (
+        "Today, April 1st, is April Fool's Day, the day of laughter. We're far from "
+        "laughing. On this day, there is an attempt on Internet freedom again. "
+        "And we must defend it more than ever.",
+        None,
+    ),
+    ("🐶", EID_DOG),
 )
 
 
@@ -78,11 +118,7 @@ def kb_intro() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
-                    text="IM READY",
-                    callback_data="ready",
-                    icon_custom_emoji_id=CE_BTN_STRONG,
-                )
+                InlineKeyboardButton(text="IM READY💪", callback_data="ready")
             ]
         ]
     )
@@ -146,7 +182,11 @@ def kb_share() -> InlineKeyboardMarkup:
 
 async def send_intro(message: Message, state: FSMContext) -> None:
     await state.set_state(Flow.intro)
-    await message.answer(INTRO_TEXT, reply_markup=kb_intro())
+    await message.answer(
+        INTRO_TEXT,
+        entities=INTRO_ENTITIES,
+        reply_markup=kb_intro(),
+    )
 
 
 def start_health_server() -> None:
@@ -173,13 +213,17 @@ async def main() -> None:
 
     bot = Bot(
         token=BOT_TOKEN,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        default=DefaultBotProperties(),
     )
     env_username = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
     me = await bot.get_me()
     bot_username = env_username or (me.username or "")
     if not bot_username:
         raise RuntimeError("Could not resolve bot username (set BOT_USERNAME or fix token)")
+    log.info(
+        "Custom emoji in messages needs Telegram Premium on the *person* who owns this bot; "
+        "otherwise clients show standard ❌/🐶 fallbacks."
+    )
 
     dp = Dispatcher(storage=MemoryStorage())
 
@@ -192,17 +236,11 @@ async def main() -> None:
             description="Prank a friend",
             input_message_content=InputTextMessageContent(
                 message_text=BLOCKED_INLINE_TEXT,
-                parse_mode=ParseMode.HTML,
+                entities=BLOCKED_INLINE_ENTITIES,
             ),
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text="UNBLOCK ME",
-                            url=url,
-                            icon_custom_emoji_id=CE_BTN_PRAY,
-                        )
-                    ]
+                    [InlineKeyboardButton(text="UNBLOCK ME🙏", url=url)]
                 ]
             ),
         )
@@ -220,6 +258,8 @@ async def main() -> None:
         await cb.message.edit_text(
             "Press this button 5 times",
             reply_markup=kb_press(),
+            parse_mode=None,
+            entities=None,
         )
         await cb.answer()
 
@@ -233,11 +273,15 @@ async def main() -> None:
             await cb.message.edit_text(
                 "Great, the first stage is over. Now subscribe to the BLOCKED Community",
                 reply_markup=kb_subscribe(),
+                parse_mode=None,
+                entities=None,
             )
         else:
             await cb.message.edit_text(
                 f"Press this button 5 times ({n}/5)",
                 reply_markup=kb_press(),
+                parse_mode=None,
+                entities=None,
             )
         await cb.answer()
 
@@ -261,6 +305,8 @@ async def main() -> None:
         await cb.message.edit_text(
             "Who is the Resistance Dog?",
             reply_markup=kb_quiz(),
+            parse_mode=None,
+            entities=None,
         )
         await cb.answer()
 
@@ -277,13 +323,20 @@ async def main() -> None:
                 u=bot_username
             ),
             reply_markup=kb_share(),
+            parse_mode=ParseMode.HTML,
+            entities=None,
         )
         await cb.answer()
 
     @dp.callback_query(F.data == "share_done", Flow.share)
     async def on_share_done(cb: CallbackQuery, state: FSMContext) -> None:
         await state.set_state(Flow.done)
-        await cb.message.edit_text(FINAL_TEXT, reply_markup=None)
+        await cb.message.edit_text(
+            FINAL_TEXT,
+            entities=FINAL_ENTITIES,
+            reply_markup=None,
+            parse_mode=None,
+        )
         await cb.answer()
 
     @dp.message(Command("help"))
@@ -291,7 +344,8 @@ async def main() -> None:
         await message.answer(
             "Inline: type <code>@{u}</code> in any chat and send the BLOCKED card.".format(
                 u=bot_username
-            )
+            ),
+            parse_mode=ParseMode.HTML,
         )
 
     await bot.delete_webhook(drop_pending_updates=True)
